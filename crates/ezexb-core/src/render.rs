@@ -255,6 +255,16 @@ impl Canvas {
                         Err(e) => self.diagnostics.push(format!("Entity {id}: {e}")),
                     }
                 }
+                Some(PresentationGeometry::Annotation(AnnotationGeometry::Polyline3D(p))) => {
+                    match crate::world::transform_polyline_3d(p, transform) {
+                        Ok(p) => {
+                            for s in &p.segments {
+                                self.curve(&s.curve)?;
+                            }
+                        }
+                        Err(e) => self.diagnostics.push(format!("Entity {id}: {e}")),
+                    }
+                }
                 Some(PresentationGeometry::Solid(s)) => {
                     self.boundary(&s.boundary, transform, id)?
                 }

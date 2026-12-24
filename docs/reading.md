@@ -53,6 +53,7 @@ use `read()` to access the additional supported entity layouts.
 | CIRCLE / ARC | Center, radius, basis; ARC sweep and endpoints | Positive radius; sweep in radians, basis preserves handedness. An orthonormal XY basis is returned as stored. Stored vectors that are scaled or not perpendicular are read as the native display draws them (see below), with a `nonorthonormal_circular_basis` diagnostic |
 | DegenerateArc | Stored center, zero radius/basis and full-turn sweep | Only the qualified zero-radius/zero-basis pattern; `degenerate_geometry` diagnostic, no inferred curve or point |
 | POLYLINE | Vertices, bulges, widths, closure and normal | Version-dependent vertex encoding; zero discarded legacy Z and default normal. A stored zero normal vector names no plane: the vertices are read in the XY plane as stored, with a `degenerate_polyline_normal` diagnostic |
+| Polyline3D | Stored XYZ vertices of a polyline of straight segments (`vertices`), and the four bytes behind them (`tail_raw`) | A vertex count, that many XYZ triples and four zero bytes behind the attribute block; the count must account for the whole body, so any other layout is refused rather than misread. No bulges, widths, closure flag or plane. The native planar display joins the XY coordinates and ignores Z; a polyline whose stored Z is more than floating-point residue gets a `nonplanar_polyline_3d` diagnostic (`Polyline3D.planar` is false) |
 | TEXT | Unicode, insertion, stored dimensions, rotation/scale, raw formatting; decoded font/spacing styles; save major >= 15 column layout kept raw (`column_*`) | Stored values remain distinct from native layout; a nonzero column count is reported as `unsupported_text_semantics` and not applied |
 | INSERT / AttributeDefinition | Block reference, components/matrix, attached tag/value/TEXT; definition tag/prompt/default/TEXT | Visibility uncertainty is explicit; clipping and unusual embedded objects remain unsupported |
 | HATCH / SOLID | Boundary loops, native curve parameters, pattern/dash data or gradient fields; a hatch's cached line points when the file stores them before the boundary (`line_cache_points`, field files of builds 16.0–18.0) | Nonempty association maps remain unsupported; no fill regeneration |
@@ -107,8 +108,8 @@ and `unsupported_entity_semantics` names the reason its own decoder gave. A chil
 frames but does not decode keeps its `unsupported_reason` and is reported as
 `unsupported_entity_presentation`. A record of an unknown class without any display
 records stays an `unsupported_entity`. Classes with a qualified layout of their own
-(LINE, CIRCLE, ARC, POINT, POLYLINE, TEXT, HATCH, SOLID, NURBS, ELLIPSE, INSERT,
-attribute definitions) are never retried this way.
+(LINE, CIRCLE, ARC, POINT, POLYLINE, 3D polyline, TEXT, HATCH, SOLID, NURBS, ELLIPSE,
+INSERT, attribute definitions) are never retried this way.
 
 `Symbol.data` is a typed `Roughness`, `GeometricTolerance`, `SectionMarker` or
 `Datum` value. Only the fields before `unresolved_semantics_span` are interpreted;
@@ -267,6 +268,7 @@ record, and keeps strict reading incomplete:
 | `unsupported_entity_presentation` | One cached display record of such an entity did not decode |
 | `nonorthonormal_circular_basis` | An ARC or CIRCLE stored scaled or non-perpendicular vectors; the basis was re-derived as the native display draws it |
 | `degenerate_polyline_normal` | A POLYLINE stored a zero normal vector; its vertices are read in the XY plane |
+| `nonplanar_polyline_3d` | A 3D polyline stored vertices that leave the XY plane; they are returned as stored, and world curves join their XY coordinates |
 | `degenerate_geometry` | The zero-radius/zero-basis ARC pattern; no curve is inferred |
 
 Looking for cached display records never fails a read by itself: bytes that are not
@@ -326,7 +328,10 @@ subtraction is added. Attached Attribute TEXT uses the outer container transform
 applying its own INSERT's matrix again would move it twice. Layer-zero inheritance
 and ByBlock selection are resolved per instance, without modifying the definition.
 
-POINT positions and LINE/CIRCLE/ARC and POLYLINE curves are transformed. Nonuniform/sheared circular
+POINT positions and LINE/CIRCLE/ARC and POLYLINE curves are transformed. A 3D
+polyline becomes an open `Polyline` of straight segments between the XY coordinates
+of its vertices, as the native planar display draws it; stored Z is not applied.
+Nonuniform/sheared circular
 curves become `EllipticCurve` with radius-inclusive vectors:
 `p(t) = center + cos(t)*axis_u + sin(t)*axis_v`. Other entities retain their source
 index and instance transform; missing curve conversion has a diagnostic.

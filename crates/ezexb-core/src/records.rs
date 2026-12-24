@@ -551,9 +551,12 @@ fn parse_record(
     let object_schema = data[start + 24];
     let property_presence = data[start + 25];
     let schema = u16::from_le_bytes([object_schema, property_presence]);
+    // Object schema 100 frames like schema 1: optional property groups, then
+    // the counted body. Most writers store it with property groups; a record
+    // without them has the plain layout.
     if !matches!(
         (object_schema, property_presence),
-        (1, 0) | (1, 1) | (100, 1) | (3, 0) | (3, 1)
+        (1, 0) | (1, 1) | (100, 0) | (100, 1) | (3, 0) | (3, 1)
     ) {
         return Err(FrameError::Unsupported(format!(
             "Unsupported record schema {schema:#06x} (object schema {object_schema}, property presence {property_presence}); no resynchronization attempted."
@@ -919,8 +922,44 @@ mod tests {
     }
 
     #[test]
+    fn object_schema_100_frames_with_and_without_property_groups() {
+        let mut data = header();
+        append_record(&mut data, 1, &[0; 81]);
+        // Without property groups: the counted body follows the two schema bytes.
+        append_record(&mut data, 0x0064, &[9; 81]);
+        append_extended_record(&mut data, 100, &0u32.to_le_bytes(), &[7]);
+        append_record(&mut data, 1, &[3; 5]);
+        let result = inspect_record_headers(&data, ParseOptions::default()).unwrap();
+        assert!(result.framing_complete);
+        assert!(result.stop_reason.is_none());
+        assert_eq!(result.records.len(), 4);
+        let bare = &result.records[1];
+        assert_eq!(bare.schema, 0x0064);
+        assert_eq!(bare.object_schema, 100);
+        assert!(!bare.properties_present);
+        assert!(bare.property_groups.is_empty());
+        assert!(bare.extension.is_none());
+        assert_eq!(bare.payload_span.offset, bare.span.offset + 30);
+        assert_eq!(bare.payload_span.length, 81);
+        let start = bare.payload_span.offset as usize;
+        assert_eq!(&data[start..start + 81], &[9; 81]);
+        let with_groups = &result.records[2];
+        assert_eq!(with_groups.schema, 0x0164);
+        assert!(with_groups.properties_present);
+        assert_eq!(with_groups.span.offset, bare.span.offset + bare.span.length);
+        let last = &result.records[3];
+        assert_eq!(last.payload_span.length, 5);
+        assert_eq!(last.span.offset + last.span.length, data.len() as u64);
+        // A body that runs past the stream is still an invalid stream.
+        let mut truncated = header();
+        append_record(&mut truncated, 0x0064, &[9; 81]);
+        truncated.truncate(truncated.len() - 1);
+        assert!(inspect_record_headers(&truncated, ParseOptions::default()).is_err());
+    }
+
+    #[test]
     fn unsupported_schema_pairs_and_tags_stop_before_the_whole_record() {
-        for schema in [0x0003, 0x0103, 0x0064, 0x0201, 0x7777] {
+        for schema in [0x0003, 0x0103, 0x0002, 0x0264, 0x0201, 0x7777] {
             let mut data = header();
             append_record(&mut data, 1, &[]);
             append_record(&mut data, schema, &LINE_GUID);

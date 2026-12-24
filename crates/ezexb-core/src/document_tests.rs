@@ -682,3 +682,190 @@ fn cached_display_lookup_is_charged_to_the_cumulative_budget() {
         );
     }
 }
+
+use crate::remaining_test_fixture::polyline3d;
+
+#[test]
+fn polyline_3d_records_keep_their_stored_vertices_and_report_leaving_the_plane() {
+    for major in [10, 11, 15, 16, 18] {
+        let bytes = polyline3d::fixture(major);
+        let doc = read_bytes(&bytes, ParseOptions::default(), false).unwrap();
+        let find = |id: i32| doc.entities.iter().find(|e| e.id == id).unwrap();
+        let Geometry::Annotation(AnnotationGeometry::Polyline3D(planar)) =
+            &find(polyline3d::PLANAR_POLYLINE_3D).geometry
+        else {
+            panic!("planar 3D polyline expected")
+        };
+        assert_eq!(planar.vertices, polyline3d::PLANAR_VERTICES, "{major}");
+        assert_eq!(planar.tail_raw, 0);
+        assert!(planar.is_planar());
+        let lifted_entity = find(polyline3d::LIFTED_POLYLINE_3D);
+        let Geometry::Annotation(AnnotationGeometry::Polyline3D(lifted)) = &lifted_entity.geometry
+        else {
+            panic!("lifted 3D polyline expected")
+        };
+        assert_eq!(lifted.vertices, polyline3d::LIFTED_VERTICES, "{major}");
+        assert!(!lifted.is_planar());
+        assert_eq!(lifted_entity.block_id, Some(-5));
+        // Only the polyline that leaves the XY plane is diagnosed.
+        let nonplanar: Vec<_> = doc
+            .report
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "nonplanar_polyline_3d")
+            .collect();
+        assert_eq!(nonplanar.len(), 1, "{major}");
+        assert_eq!(nonplanar[0].record_id, Some(polyline3d::LIFTED_POLYLINE_3D));
+        let json = serde_json::to_value(lifted_entity).unwrap();
+        assert_eq!(json["geometry"]["kind"], "Polyline3D");
+        assert_eq!(json["geometry"]["vertices"][2][2], 12.5);
+        assert_eq!(json["geometry"]["tail_raw"], 0);
+        // Strict reading refuses the document and keeps the report.
+        let Err(Error::IncompleteRead(report)) = read_bytes(&bytes, ParseOptions::default(), true)
+        else {
+            panic!("strict read must stay incomplete")
+        };
+        assert_eq!(report.diagnostics.len(), doc.report.diagnostics.len());
+    }
+}
+
+#[test]
+fn polyline_3d_world_curves_join_the_xy_coordinates() {
+    for major in [10, 16, 18] {
+        let doc = read_bytes(&polyline3d::fixture(major), ParseOptions::default(), false).unwrap();
+        let scene = expand_world(&doc, -7, ParseOptions::default()).unwrap();
+        for (id, vertices) in [
+            (
+                polyline3d::PLANAR_POLYLINE_3D,
+                &polyline3d::PLANAR_VERTICES[..],
+            ),
+            (
+                polyline3d::LIFTED_POLYLINE_3D,
+                &polyline3d::LIFTED_VERTICES[..],
+            ),
+        ] {
+            let instance = scene.instances.iter().find(|i| i.entity_id == id).unwrap();
+            let Some(WorldGeometry::Polyline(polyline)) = &instance.geometry else {
+                panic!("world polyline expected")
+            };
+            assert!(!polyline.closed);
+            assert_eq!(polyline.segments.len(), vertices.len() - 1);
+            for (segment, pair) in polyline.segments.iter().zip(vertices.windows(2)) {
+                assert_eq!(
+                    segment.curve,
+                    WorldCurve::Line {
+                        start: [pair[0][0], pair[0][1], 0.],
+                        end: [pair[1][0], pair[1][1], 0.],
+                    }
+                );
+            }
+        }
+        assert!(scene
+            .diagnostics
+            .iter()
+            .all(|d| d.record_id != Some(polyline3d::LIFTED_POLYLINE_3D)
+                && d.record_id != Some(polyline3d::PLANAR_POLYLINE_3D)));
+        // Two and three polyline segments and the two lines around the bare record.
+        let base = read_bytes(&fixture::fixture(major), ParseOptions::default(), true).unwrap();
+        let svg = render_svg(&doc, -7, ParseOptions::default()).unwrap();
+        let plain = render_svg(&base, -7, ParseOptions::default()).unwrap();
+        assert_eq!(
+            svg.rendered_curve_count,
+            plain.rendered_curve_count + 2 + 3 + 2,
+            "{major}"
+        );
+    }
+}
+
+#[test]
+fn object_schema_100_without_property_groups_does_not_stop_the_block_stream() {
+    for major in [10, 11, 15, 16, 18] {
+        let bytes = polyline3d::fixture(major);
+        let doc = read_bytes(&bytes, ParseOptions::default(), false).unwrap();
+        assert!(doc
+            .report
+            .diagnostics
+            .iter()
+            .all(|d| d.code != "unframed_records"));
+        let find = |id: i32| doc.entities.iter().find(|e| e.id == id).unwrap();
+        let bare = find(polyline3d::BARE_SCHEMA_LINE);
+        assert_eq!(bare.object_schema, 100);
+        assert!(bare.properties.is_empty());
+        assert!(matches!(
+            bare.geometry,
+            Geometry::Primitive(PrimitiveGeometry::Line {
+                start: [50., 0., 0.],
+                end: [60., 10., 0.]
+            })
+        ));
+        // Every record behind it is read: the line, both definitions, the block
+        // of the second space and its members.
+        assert!(matches!(
+            find(polyline3d::AFTER_BARE_LINE).geometry,
+            Geometry::Primitive(PrimitiveGeometry::Line { .. })
+        ));
+        for (id, block, tag) in [
+            (polyline3d::SPACE_ATTRIBUTE_DEFINITION, -5, "PART NAME"),
+            (polyline3d::BLOCK_ATTRIBUTE_DEFINITION, -60, "ITEM"),
+        ] {
+            let entity = find(id);
+            assert_eq!(entity.block_id, Some(block));
+            let Geometry::AttributeDefinition(definition) = &entity.geometry else {
+                panic!("attribute definition expected")
+            };
+            assert_eq!(definition.tag.value, tag);
+            assert_eq!(definition.text.contents, tag);
+        }
+        assert_eq!(doc.space_context.spaces.len(), 2);
+        assert_eq!(doc.blocks.len(), 3);
+        let layout: Vec<_> = doc
+            .entities_in_space(polyline3d::LAYOUT_SPACE)
+            .unwrap()
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(layout, [polyline3d::LAYOUT_LINE]);
+        // The viewport class is not decoded and carries no display records.
+        let unsupported: Vec<_> = doc
+            .report
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "unsupported_entity")
+            .collect();
+        assert_eq!(unsupported.len(), 1, "{major}");
+        assert_eq!(unsupported[0].record_id, Some(polyline3d::LAYOUT_VIEWPORT));
+        assert_eq!(
+            unsupported[0].type_id.as_deref(),
+            Some(polyline3d::VIEWPORT)
+        );
+        assert_eq!(doc.report.unsupported_entity_count, 1);
+    }
+}
+
+#[test]
+fn polyline_3d_vertices_are_charged_to_the_cumulative_budget() {
+    let bytes = polyline3d::fixture(16);
+    let complete = read_bytes(&bytes, ParseOptions::default(), false).unwrap();
+    let used = complete.report.budget_used;
+    let exact = ParseOptions {
+        max_records: used,
+        ..ParseOptions::default()
+    };
+    assert_eq!(
+        read_bytes(&bytes, exact, false).unwrap().entities.len(),
+        complete.entities.len()
+    );
+    assert!(matches!(
+        read_bytes(
+            &bytes,
+            ParseOptions {
+                max_records: used - 1,
+                ..ParseOptions::default()
+            },
+            false
+        ),
+        Err(Error::ResourceLimit {
+            name: "max_records",
+            ..
+        })
+    ));
+}

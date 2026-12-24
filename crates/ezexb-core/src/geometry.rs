@@ -96,7 +96,7 @@ fn planar(z: f64, scale: f64) -> bool {
     z.abs() <= 1e-9 * scale.abs().max(1.0)
 }
 
-fn planar_point(point: &[f64; 3]) -> bool {
+pub(crate) fn planar_point(point: &[f64; 3]) -> bool {
     planar(point[2], point[0].abs().max(point[1].abs()))
 }
 

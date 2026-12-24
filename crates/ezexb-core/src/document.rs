@@ -214,9 +214,11 @@ fn cached_count(records: &[RecordHeader]) -> u64 {
 const NONORTHONORMAL_BASIS: &str = "Stored circular basis is not orthonormal; the curve is read as the native display draws it: the stored radius, starting along the stored X vector and turning toward the stored Y vector.";
 const ZERO_POLYLINE_NORMAL: &str =
     "Stored POLYLINE normal is the zero vector; the vertices are read in the XY plane as stored.";
+const NONPLANAR_POLYLINE_3D: &str = "Stored 3D polyline vertices leave the XY plane; the vertices are returned as stored, and world curves join their XY coordinates as the native planar display does.";
 
 /// Diagnostics for decoded primitive values that differ from a plain stored
-/// curve: a degenerate arc, a re-derived circular basis, a zero polyline normal.
+/// curve: a degenerate arc, a re-derived circular basis, a zero polyline normal,
+/// a 3D polyline that leaves the XY plane.
 fn primitive_diagnostics(
     report: &mut ReadReport,
     primitive: Option<&PrimitiveGeometry>,
@@ -259,6 +261,18 @@ fn primitive_diagnostics(
                 report,
                 "degenerate_polyline_normal",
                 ZERO_POLYLINE_NORMAL,
+                Some(path),
+                Some(span.clone()),
+                Some(owner),
+            );
+        }
+    }
+    if let Some(AnnotationGeometry::Polyline3D(polyline)) = annotation {
+        if !polyline.is_planar() {
+            issue(
+                report,
+                "nonplanar_polyline_3d",
+                NONPLANAR_POLYLINE_3D,
                 Some(path),
                 Some(span.clone()),
                 Some(owner),

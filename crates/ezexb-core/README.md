@@ -30,7 +30,8 @@ format (signature `CaxaEbForWindows`); `read_legacy_file` and `read_legacy_bytes
 read them directly. Such a document has the profile `exb-legacy-planar-v1`: one
 model space of lines, circles, arcs, polylines, points and text.
 
-Supported data includes POINT, LINE, construction lines, CIRCLE, ARC, POLYLINE, TEXT,
+Supported data includes POINT, LINE, construction lines, CIRCLE, ARC, POLYLINE, 3D
+polyline vertices, TEXT,
 INSERT attributes, attribute definitions, HATCH/SOLID boundaries, stored NURBS/ELLIPSE
 parameters, partial dimension/symbol data, part-number callouts, stored tables/BOM
 presentations, 2D view references and layer/style/space/block context. A record whose

@@ -7,7 +7,7 @@ use serde::Serialize;
 use crate::attributes::resolve_entity_style;
 use crate::{
     AnnotationGeometry, Diagnostic, Document, Entity, Error, Geometry, Insert, Layer, ParseOptions,
-    PolylineGeometry, PrimitiveGeometry, ResolvedStyle,
+    Polyline3DGeometry, PolylineGeometry, PrimitiveGeometry, ResolvedStyle,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -398,6 +398,30 @@ pub(crate) fn transform_polyline(
     })
 }
 
+/// The open chain of straight segments between the XY coordinates of a stored
+/// 3D polyline: what the native planar display draws. Stored Z is not applied.
+pub(crate) fn transform_polyline_3d(
+    polyline: &Polyline3DGeometry,
+    transform: &WorldTransform,
+) -> Result<WorldPolyline, String> {
+    let mut segments = Vec::with_capacity(polyline.vertices.len().saturating_sub(1));
+    for pair in polyline.vertices.windows(2) {
+        let primitive = PrimitiveGeometry::Line {
+            start: [pair[0][0], pair[0][1], 0.],
+            end: [pair[1][0], pair[1][1], 0.],
+        };
+        segments.push(WorldPolylineSegment {
+            curve: transform_primitive(&primitive, transform)?,
+            start_width_stored: 0.,
+            end_width_stored: 0.,
+        });
+    }
+    Ok(WorldPolyline {
+        closed: false,
+        segments,
+    })
+}
+
 struct Expansion<'a> {
     document: &'a Document,
     blocks: HashMap<i32, Vec<usize>>,
@@ -544,6 +568,10 @@ impl Expansion<'_> {
                 Geometry::Annotation(AnnotationGeometry::Polyline(polyline)) => {
                     self.charge(polyline.vertices.len()as u64)?;
                     transform_polyline(polyline,transform).map(WorldGeometry::Polyline)
+                }
+                Geometry::Annotation(AnnotationGeometry::Polyline3D(polyline)) => {
+                    self.charge(polyline.vertices.len() as u64)?;
+                    transform_polyline_3d(polyline, transform).map(WorldGeometry::Polyline)
                 }
                 Geometry::Insert(_) => { self.scene.instances.push(WorldInstance {
                     entity_index:index,entity_id:entity.id,insert_path:insert_path.clone(),transform:transform.clone(),style:style.clone(),visible,geometry:None });

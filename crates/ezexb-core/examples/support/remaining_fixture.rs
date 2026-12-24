@@ -6,6 +6,8 @@ pub mod base;
 pub mod bom;
 #[path = "display_fixture.rs"]
 pub mod display;
+#[path = "polyline3d_fixture.rs"]
+pub mod polyline3d;
 #[path = "table_fixture.rs"]
 pub mod table;
 #[path = "view2d_fixture.rs"]

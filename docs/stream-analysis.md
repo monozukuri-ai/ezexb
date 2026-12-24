@@ -123,8 +123,10 @@ Record inspection accepts only block stream paths and the observed version-0.0
 header. It walks supported frames in order, retaining unknown type IDs as opaque
 payload spans. The legacy `schema` field preserves the original two bytes as a
 little-endian integer. These bytes are separately exposed as `object_schema` and
-`properties_present`; supported pairs are `(1, false)`, `(1, true)`, `(100, true)`,
-and, under the experimental profiles below, `(3, false)` and `(3, true)`.
+`properties_present`; supported pairs are `(1, false)`, `(1, true)`, `(100, false)`,
+`(100, true)`, and, under the experimental profiles below, `(3, false)` and
+`(3, true)`. Object schema 100 frames like schema 1: optional property groups,
+then the counted body.
 Property groups retain GUIDs, typed value tags, keys, and exact value spans. To
 inspect an uninterpreted value, slice `stream_payload().data` using `value_span`.
 Tag 10 values are counted lists of nested values of the same encoding (for

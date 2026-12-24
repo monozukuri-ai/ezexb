@@ -17,6 +17,7 @@ if TYPE_CHECKING:
         Line,
         Point,
         Polyline,
+        Polyline3D,
         Text,
         Xline,
     )
@@ -85,6 +86,7 @@ class PresentationGeometry:
         | Circle
         | Arc
         | Polyline
+        | Polyline3D
         | Text
         | StoredSolid
         | PartItem
@@ -357,6 +359,7 @@ def _decode(cls, value):
         Line,
         Point,
         Polyline,
+        Polyline3D,
         Text,
         Xline,
         _convert,
@@ -494,6 +497,7 @@ def _decode(cls, value):
                         "Circle": Circle,
                         "Arc": Arc,
                         "Polyline": Polyline,
+                        "Polyline3D": Polyline3D,
                         "Text": Text,
                     }[nested["kind"]],
                     nested,

@@ -191,6 +191,25 @@ class Polyline:
 
 
 @dataclass(frozen=True, slots=True)
+class Polyline3D:
+    """A polyline of straight segments through stored XYZ vertices.
+
+    The native planar display joins the XY coordinates of the vertices and
+    ignores Z. There are no bulges, widths, closure flag or plane.
+    """
+
+    vertices: tuple[tuple[float, float, float], ...]
+    tail_raw: int
+    span: SourceSpan
+    kind: Literal["Polyline3D"] = "Polyline3D"
+
+    @property
+    def planar(self) -> bool:
+        """Whether every stored Z is zero or only floating-point residue."""
+        return all(abs(z) <= 1e-9 * max(abs(x), abs(y), 1.0) for x, y, z in self.vertices)
+
+
+@dataclass(frozen=True, slots=True)
 class StoredText:
     contents: str
     contents_span: SourceSpan
@@ -276,6 +295,7 @@ Geometry = (
     | Circle
     | Arc
     | Polyline
+    | Polyline3D
     | Text
     | Insert
     | AttributeDefinition
@@ -600,6 +620,8 @@ def _convert(cls: type, value: dict[str, Any]) -> Any:
             value["record"] = _convert(ContextRecord, value["record"])
     if cls is Polyline:
         value["vertices"] = tuple(_convert(PolylineVertex, item) for item in value["vertices"])
+    if cls is Polyline3D:
+        value["vertices"] = tuple(tuple(vertex) for vertex in value["vertices"])
     return cls(**value)
 
 
@@ -627,6 +649,7 @@ _ENTITY_GEOMETRY = {
     "Circle": Circle,
     "Arc": Arc,
     "Polyline": Polyline,
+    "Polyline3D": Polyline3D,
     "Text": Text,
     "Insert": Insert,
     "AttributeDefinition": AttributeDefinition,

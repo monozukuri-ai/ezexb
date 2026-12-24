@@ -1,10 +1,12 @@
-//! Bounded decoding of stored 2D POLYLINE and TEXT data. Text layout is not rendered.
+//! Bounded decoding of stored 2D POLYLINE, 3D polyline and TEXT data. Text layout
+//! is not rendered.
 use serde::Serialize;
 
-use crate::geometry::{decode_attributes, EntityAttributes};
+use crate::geometry::{decode_attributes, planar_point, EntityAttributes};
 use crate::{Error, ParseOptions, RecordHeader, RecordProfile, SourceSpan};
 
 const POLYLINE: &str = "56d8e732-ad1f-426d-a4b0-6c5998434583";
+const POLYLINE_3D: &str = "d5cee002-6408-4d9b-be79-6c4cf4efe4d6";
 const TEXT: &str = "76d76221-4358-465d-bc53-4449b3004657";
 
 #[derive(Debug)]
@@ -28,6 +30,8 @@ impl From<&str> for AnnotationError {
 #[serde(tag = "kind")]
 pub enum AnnotationGeometry {
     Polyline(PolylineGeometry),
+    #[serde(rename = "Polyline3D")]
+    Polyline3D(Polyline3DGeometry),
     Text(TextGeometry),
 }
 
@@ -36,7 +40,7 @@ pub struct AnnotationEntity {
     pub attributes: EntityAttributes,
     pub geometry: AnnotationGeometry,
     /// Additional items consumed from the caller's cumulative record budget:
-    /// one per vertex, or one TEXT content item.
+    /// one per polyline vertex, or one TEXT content item.
     pub budget_used: u64,
 }
 
@@ -62,6 +66,26 @@ pub struct PolylineGeometry {
     /// vector some records store (no plane; the vertices are XY as stored).
     pub normal: Option<[f64; 3]>,
     pub span: SourceSpan,
+}
+
+/// A polyline of straight segments through stored XYZ vertices. It has no
+/// bulges, widths, closure flag or plane: the vertices are the whole geometry.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Polyline3DGeometry {
+    /// Stored XYZ vertices in order, without block/space transforms. The
+    /// native planar display joins their XY coordinates and ignores Z.
+    pub vertices: Vec<[f64; 3]>,
+    /// The four bytes behind the vertex list. Only zero is qualified.
+    pub tail_raw: u32,
+    pub span: SourceSpan,
+}
+
+impl Polyline3DGeometry {
+    /// Whether every stored Z is zero or only floating-point residue of the
+    /// XY magnitude, so that the stored vertices already lie in the XY plane.
+    pub fn is_planar(&self) -> bool {
+        self.vertices.iter().all(planar_point)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -111,7 +135,7 @@ pub(crate) fn decode_annotation(
     save_major: u32,
     options: ParseOptions,
 ) -> Option<Result<AnnotationEntity, AnnotationError>> {
-    if !matches!(header.type_id.as_str(), POLYLINE | TEXT) {
+    if !matches!(header.type_id.as_str(), POLYLINE | POLYLINE_3D | TEXT) {
         return None;
     }
     Some((|| {
@@ -144,6 +168,8 @@ pub(crate) fn decode_annotation(
         };
         let geometry = if header.type_id == POLYLINE {
             AnnotationGeometry::Polyline(decode_polyline(&mut cursor, save_major, options)?)
+        } else if header.type_id == POLYLINE_3D {
+            AnnotationGeometry::Polyline3D(decode_polyline_3d(&mut cursor, options)?)
         } else {
             AnnotationGeometry::Text(decode_text(&mut cursor, save_major, options)?)
         };
@@ -152,6 +178,7 @@ pub(crate) fn decode_annotation(
         }
         let budget_used = match &geometry {
             AnnotationGeometry::Polyline(polyline) => polyline.vertices.len() as u64,
+            AnnotationGeometry::Polyline3D(polyline) => polyline.vertices.len() as u64,
             AnnotationGeometry::Text(_) => 1,
         };
         Ok(AnnotationEntity {
@@ -218,6 +245,35 @@ fn decode_polyline(
         closed: closed_raw != 0,
         closed_raw,
         normal,
+        span: c.span(start),
+    })
+}
+
+/// The body behind the attribute block is a vertex count, that many XYZ
+/// triples and four zero bytes. The count must account for the whole body, so
+/// any other layout is refused; nothing is inferred from a partial match.
+fn decode_polyline_3d(
+    c: &mut Cursor<'_>,
+    options: ParseOptions,
+) -> Result<Polyline3DGeometry, AnnotationError> {
+    let start = c.offset;
+    let count = c.u32()?;
+    ParseOptions::check_limit("max_records", u64::from(count), options.max_records)
+        .map_err(AnnotationError::Limit)?;
+    if u64::from(count) * 24 + 4 != (c.data.len() - c.offset) as u64 {
+        return Err("3D POLYLINE vertex count does not match the payload length.".into());
+    }
+    let mut vertices = Vec::new();
+    for _ in 0..count {
+        vertices.push([c.f64()?, c.f64()?, c.f64()?]);
+    }
+    let tail_raw = c.u32()?;
+    if tail_raw != 0 {
+        return Err("Unsupported 3D POLYLINE tail value.".into());
+    }
+    Ok(Polyline3DGeometry {
+        vertices,
+        tail_raw,
         span: c.span(start),
     })
 }
@@ -521,6 +577,84 @@ mod tests {
             assert_eq!(c.offset, b.len());
             assert_eq!(p.vertices[0].span.offset, 104);
         }
+    }
+
+    fn polyline_3d(points: &[[f64; 3]]) -> Vec<u8> {
+        let mut b = (points.len() as u32).to_le_bytes().to_vec();
+        for point in points {
+            for value in point {
+                b.extend(value.to_le_bytes());
+            }
+        }
+        b.extend(0_u32.to_le_bytes());
+        b
+    }
+
+    #[test]
+    fn polyline_3d_keeps_stored_xyz_vertices() {
+        let points = [[1.25, -2.5, 0.], [3.75, 4.5, 12.5], [-6., 7.5, -3.25]];
+        let b = polyline_3d(&points);
+        let mut c = cursor(&b);
+        let p = decode_polyline_3d(&mut c, ParseOptions::default()).unwrap();
+        assert_eq!(p.vertices, points);
+        assert_eq!(p.tail_raw, 0);
+        assert_eq!(c.offset, b.len());
+        assert_eq!(p.span.offset, 100);
+        assert_eq!(p.span.length, b.len() as u64);
+        assert!(!p.is_planar());
+        // Zero Z, or only floating-point residue of the XY magnitude, is planar.
+        let flat = polyline_3d(&[[1e6, 2., 1e-4], [3., 4., 0.], [0.5, 0.25, 1e-10]]);
+        let p = decode_polyline_3d(&mut cursor(&flat), ParseOptions::default()).unwrap();
+        assert!(p.is_planar());
+        let lifted = polyline_3d(&[[0.5, 0.25, 1e-8]]);
+        let p = decode_polyline_3d(&mut cursor(&lifted), ParseOptions::default()).unwrap();
+        assert!(!p.is_planar());
+        // An empty list is a stored value like any other.
+        let empty = polyline_3d(&[]);
+        let p = decode_polyline_3d(&mut cursor(&empty), ParseOptions::default()).unwrap();
+        assert!(p.vertices.is_empty() && p.is_planar());
+    }
+
+    #[test]
+    fn polyline_3d_rejects_truncation_count_nonfinite_and_tail() {
+        let b = polyline_3d(&[[1., 2., 3.], [4., 5., 6.]]);
+        for end in 0..b.len() {
+            assert!(decode_polyline_3d(&mut cursor(&b[..end]), ParseOptions::default()).is_err());
+        }
+        // One byte more than the count accounts for.
+        let mut long = b.clone();
+        long.push(0);
+        assert!(decode_polyline_3d(&mut cursor(&long), ParseOptions::default()).is_err());
+        for count in [0_u32, 1, 3, u32::MAX] {
+            let mut bad = b.clone();
+            bad[..4].copy_from_slice(&count.to_le_bytes());
+            assert!(decode_polyline_3d(&mut cursor(&bad), ParseOptions::default()).is_err());
+        }
+        for value in [f64::NAN, f64::INFINITY] {
+            let mut bad = b.clone();
+            bad[20..28].copy_from_slice(&value.to_le_bytes());
+            assert!(decode_polyline_3d(&mut cursor(&bad), ParseOptions::default()).is_err());
+        }
+        let mut bad = b.clone();
+        let tail = bad.len() - 4;
+        bad[tail..].copy_from_slice(&1_u32.to_le_bytes());
+        assert!(matches!(
+            decode_polyline_3d(&mut cursor(&bad), ParseOptions::default()),
+            Err(AnnotationError::Unsupported(reason)) if reason.contains("tail")
+        ));
+        assert!(matches!(
+            decode_polyline_3d(
+                &mut cursor(&b),
+                ParseOptions {
+                    max_records: 1,
+                    ..ParseOptions::default()
+                }
+            ),
+            Err(AnnotationError::Limit(Error::ResourceLimit {
+                name: "max_records",
+                ..
+            }))
+        ));
     }
 
     #[test]

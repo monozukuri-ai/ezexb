@@ -85,7 +85,7 @@ JSON report in automation. Extraction commands refuse to overwrite existing file
 
 | Area | Available data |
 | --- | --- |
-| Geometry | POINT, LINE, construction line, CIRCLE, ARC, POLYLINE, stored NURBS and ELLIPSE parameters |
+| Geometry | POINT, LINE, construction line, CIRCLE, ARC, POLYLINE, 3D polyline vertices, stored NURBS and ELLIPSE parameters |
 | Text and blocks | TEXT, INSERT, attached attributes, attribute definitions |
 | Fills and dimensions | HATCH/SOLID boundaries and parameters; stored data and presentation for twelve dimension types |
 | Symbols and callouts | Selected roughness, geometric-tolerance, section and datum fields; part-number records and nested item presentations |

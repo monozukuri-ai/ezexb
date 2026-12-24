@@ -114,3 +114,23 @@ cargo run -p ezexb-core --example make_display_fixture -- display-18.cfb 18
 The generator refuses overwrites. Tests check the typed Rust/Python/CLI values,
 the diagnostics that keep strict reading incomplete, block-reference validation,
 the cumulative budget and the preview of cached block references.
+
+## 3D-polyline fixtures
+
+`polyline3d-16.cfb` and `polyline3d-18.cfb` extend the original stored-document
+fixtures with two 3D polylines (one in the XY plane, one whose vertices leave it);
+a LINE stored with object schema 100 and no property groups, followed by an
+ordinary LINE; an attribute definition in the space and one in the block, each
+showing its tag; and a second space whose block holds a LINE and one record of
+the viewport class with an opaque synthetic body. All bytes and text are original
+synthetic data under the project MIT license, not CAD-authored exports.
+
+```sh
+cargo run -p ezexb-core --example make_polyline3d_fixture -- polyline3d-16.cfb 16
+cargo run -p ezexb-core --example make_polyline3d_fixture -- polyline3d-18.cfb 18
+```
+
+The generator refuses overwrites. Tests check the stored vertices, the diagnostic
+of the polyline that leaves the plane, the record framing behind the bare
+schema-100 record, the members of both spaces, the cumulative budget and the
+world curves and preview of the polylines.

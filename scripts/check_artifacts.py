@@ -209,6 +209,11 @@ def check(directory: Path, *, release: bool = False, tag: str | None = None) -> 
                 "tests/python/data/display-18.cfb",
                 "crates/ezexb-core/examples/make_display_fixture.rs",
                 "crates/ezexb-core/examples/support/display_fixture.rs",
+                "tests/python/test_polyline3d.py",
+                "tests/python/data/polyline3d-16.cfb",
+                "tests/python/data/polyline3d-18.cfb",
+                "crates/ezexb-core/examples/make_polyline3d_fixture.rs",
+                "crates/ezexb-core/examples/support/polyline3d_fixture.rs",
             ]
         for name in names:
             parts = PurePosixPath(name).parts
@@ -237,6 +242,8 @@ def check(directory: Path, *, release: bool = False, tag: str | None = None) -> 
                 "tests/python/data/remaining-18.cfb",
                 "tests/python/data/display-16.cfb",
                 "tests/python/data/display-18.cfb",
+                "tests/python/data/polyline3d-16.cfb",
+                "tests/python/data/polyline3d-18.cfb",
             }:
                 raise ValueError(f"unexpected CFB asset in {path}: {name}")
         if not any(PurePosixPath(n).name == "LICENSE" for n in names):

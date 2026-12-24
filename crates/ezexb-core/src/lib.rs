@@ -38,7 +38,8 @@ mod remaining_test_fixture;
 use remaining_test_fixture::base as test_fixture;
 
 pub use annotation::{
-    AnnotationEntity, AnnotationGeometry, PolylineGeometry, PolylineVertex, TextGeometry,
+    AnnotationEntity, AnnotationGeometry, Polyline3DGeometry, PolylineGeometry, PolylineVertex,
+    TextGeometry,
 };
 pub use attributes::*;
 pub use bom::*;
